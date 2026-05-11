@@ -1,0 +1,36 @@
+name: Sub Provider Reusable
+
+on:
+  workflow_call:
+    secrets:
+      consumer_secret:
+        required: false
+
+jobs:
+  sub:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Prove nested execution
+        run: |
+          echo "sub_provider_marker=SUB_PROVIDER_EXECUTED_20260511"
+          echo "runtime_repository=${GITHUB_REPOSITORY}"
+          echo "workflow_ref_reaching_here=${GITHUB_WORKFLOW_REF}"
+          # Try to read consumer private marker from runtime context
+          marker_status=$(curl -sS -o marker-response.json -w '%{http_code}' \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/private-consumer-marker.txt")
+          echo "sub_provider_consumer_marker_read_status=${marker_status}"
+          if [ "${marker_status}" = "200" ]; then
+            marker=$(jq -r .content marker-response.json | tr -d '\n' | base64 -d)
+            echo "sub_provider_consumer_marker_sha256=$(printf '%s' "$marker" | sha256sum | cut -d' ' -f1)"
+          fi
+          # OIDC exposure from sub-provider context
+          oidc_json=$(curl -fsS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=bb-lab-sub-oidc" 2>/dev/null || echo "{}")
+          echo "sub_provider_oidc_token_present=$(test -n "$(printf '%s' "$oidc_json" | jq -r .value 2>/dev/null)" && echo true || echo false)"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
